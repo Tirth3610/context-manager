@@ -9,7 +9,7 @@ Capabilities:
 - Python AST verification for `file.py::Symbol` references
 - TypeScript / JavaScript symbol verification for `file.ts::symbol` references
 - Atomic snapshot archiving to `handoffs/`
-- Environment diagnostics (`doctor`)
+- Environment & cross-harness hook diagnostics (`doctor`)
 """
 
 import ast
@@ -220,7 +220,24 @@ def init_state(repo_root: pathlib.Path) -> pathlib.Path:
     return state_file
 
 
+def _check_antigravity_hooks(repo_root: pathlib.Path) -> dict[str, bool]:
+    hooks_file = repo_root / ".agents" / "hooks.json"
+    if not hooks_file.exists():
+        return {"configured": False, "valid_top_level_schema": False}
+    try:
+        data = json.loads(hooks_file.read_text(encoding="utf-8"))
+        valid_schema = (
+            isinstance(data, dict)
+            and isinstance(data.get("SessionStart"), list)
+            and isinstance(data.get("Stop"), list)
+        )
+        return {"configured": True, "valid_top_level_schema": valid_schema}
+    except Exception:
+        return {"configured": True, "valid_top_level_schema": False}
+
+
 def run_doctor(repo_root: pathlib.Path) -> int:
+    ag_status = _check_antigravity_hooks(repo_root)
     report = {
         "python_version": sys.version.split()[0],
         "python_ok": sys.version_info >= (3, 10),
@@ -229,6 +246,7 @@ def run_doctor(repo_root: pathlib.Path) -> int:
         "branch_slug": get_branch_slug(repo_root),
         "state_path": str(get_state_dir(repo_root, create=False) / "STATE.md"),
         "hooks_configured": {
+            "antigravity": ag_status,
             "claude_code": (repo_root / ".claude" / "settings.json").exists(),
             "cursor": (repo_root / ".cursor" / "hooks.json").exists(),
             "gemini_cli": (repo_root / ".gemini" / "settings.json").exists(),

@@ -1,9 +1,8 @@
-cat << 'EOF' > ~/context-manager/install.sh
 #!/usr/bin/env bash
 set -euo pipefail
 
 # Idempotent installer for context-manager skill & deterministic lifecycle hooks.
-# Supports Claude Code (.claude), Cursor (.cursor), Gemini CLI (.gemini), and Antigravity (.agents).
+# Supports Google Antigravity (.agents), Claude Code (.claude), Cursor (.cursor), and Gemini CLI (.gemini).
 
 SKILL_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET_DIR="$(pwd)"
@@ -15,12 +14,13 @@ while [[ $# -gt 0 ]]; do
       TARGET_DIR="$(cd "$2" && pwd)"
       shift 2
       ;;
+    --antigravity) HARNESS="antigravity"; shift ;;
     --claude) HARNESS="claude"; shift ;;
     --cursor) HARNESS="cursor"; shift ;;
     --gemini) HARNESS="gemini"; shift ;;
     --all) HARNESS="all"; shift ;;
     *)
-      echo "Usage: bash install.sh [--target /path/to/project] [--all|--claude|--cursor|--gemini]"
+      echo "Usage: bash install.sh [--target /path/to/project] [--all|--antigravity|--claude|--cursor|--gemini]"
       exit 1
       ;;
   esac
@@ -43,6 +43,58 @@ copy_skill() {
   cp -r "$SKILL_SRC/references" "$dest/references"
   cp -r "$SKILL_SRC/hooks" "$dest/hooks"
   chmod +x "$dest/scripts/"*.py
+}
+
+merge_antigravity_hooks() {
+  local hooks_file="$TARGET_DIR/.agents/hooks.json"
+  local runner_rel=".agents/skills/context-manager/scripts/hook_runner.py"
+  mkdir -p "$TARGET_DIR/.agents"
+
+  python3 - "$hooks_file" "$runner_rel" <<'PY'
+import json, pathlib, sys
+
+hooks_path = pathlib.Path(sys.argv[1])
+runner = sys.argv[2]
+
+data = {}
+if hooks_path.exists():
+    try:
+        data = json.loads(hooks_path.read_text(encoding="utf-8"))
+    except Exception:
+        data = {}
+
+if not isinstance(data, dict):
+    data = {}
+
+# Antigravity workspace .agents/hooks.json uses top-level event keys
+# with a list of handler objects directly under each event key.
+events = {
+    "SessionStart": f"python3 {runner} session_start",
+    "Stop": f"python3 {runner} stop",
+}
+
+for event, cmd in events.items():
+    handlers = data.setdefault(event, [])
+    if not isinstance(handlers, list):
+        handlers = []
+        data[event] = handlers
+
+    already_present = any(
+        (isinstance(h, dict) and h.get("command") == cmd)
+        or (
+            isinstance(h, dict)
+            and any(
+                isinstance(sub, dict) and sub.get("command") == cmd
+                for sub in h.get("hooks", [])
+            )
+        )
+        for h in handlers
+    )
+    if not already_present:
+        handlers.append({"type": "command", "command": cmd})
+
+hooks_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+PY
 }
 
 merge_claude_hooks() {
@@ -158,6 +210,12 @@ settings_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 PY
 }
 
+if [[ "$HARNESS" == "all" || "$HARNESS" == "antigravity" ]]; then
+  copy_skill "$TARGET_DIR/.agents/skills/context-manager"
+  merge_antigravity_hooks
+  echo "[OK] Installed skill + hooks for Google Antigravity (.agents/)"
+fi
+
 if [[ "$HARNESS" == "all" || "$HARNESS" == "claude" ]]; then
   copy_skill "$TARGET_DIR/.claude/skills/context-manager"
   merge_claude_hooks
@@ -186,5 +244,3 @@ else
 fi
 
 echo "[DONE] context-manager is active in $TARGET_DIR"
-EOF
-chmod +x ~/context-manager/install.sh
