@@ -1,10 +1,9 @@
-### File 8: `install.sh`
-```bash
+cat << 'EOF' > ~/context-manager/install.sh
 #!/usr/bin/env bash
 set -euo pipefail
 
 # Idempotent installer for context-manager skill & deterministic lifecycle hooks.
-# Supports Claude Code (.claude), Cursor (.cursor), and Gemini CLI (.gemini).
+# Supports Claude Code (.claude), Cursor (.cursor), Gemini CLI (.gemini), and Antigravity (.agents).
 
 SKILL_SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET_DIR="$(pwd)"
@@ -16,22 +15,10 @@ while [[ $# -gt 0 ]]; do
       TARGET_DIR="$(cd "$2" && pwd)"
       shift 2
       ;;
-    --claude)
-      HARNESS="claude"
-      shift
-      ;;
-    --cursor)
-      HARNESS="cursor"
-      shift
-      ;;
-    --gemini)
-      HARNESS="gemini"
-      shift
-      ;;
-    --all)
-      HARNESS="all"
-      shift
-      ;;
+    --claude) HARNESS="claude"; shift ;;
+    --cursor) HARNESS="cursor"; shift ;;
+    --gemini) HARNESS="gemini"; shift ;;
+    --all) HARNESS="all"; shift ;;
     *)
       echo "Usage: bash install.sh [--target /path/to/project] [--all|--claude|--cursor|--gemini]"
       exit 1
@@ -46,6 +33,9 @@ fi
 
 copy_skill() {
   local dest="$1"
+  if [[ "$SKILL_SRC" == "$dest" ]]; then
+    return 0
+  fi
   mkdir -p "$dest"
   cp "$SKILL_SRC/SKILL.md" "$dest/SKILL.md"
   rm -rf "$dest/scripts" "$dest/references" "$dest/hooks"
@@ -168,7 +158,6 @@ settings_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 PY
 }
 
-# Install for selected harnesses
 if [[ "$HARNESS" == "all" || "$HARNESS" == "claude" ]]; then
   copy_skill "$TARGET_DIR/.claude/skills/context-manager"
   merge_claude_hooks
@@ -187,7 +176,6 @@ if [[ "$HARNESS" == "all" || "$HARNESS" == "gemini" ]]; then
   echo "[OK] Installed skill + hooks for Gemini CLI (.gemini/)"
 fi
 
-# Initialize .context/ directory & update .gitignore for transient recovery files
 python3 "$SKILL_SRC/scripts/state_engine.py" init >/dev/null
 GITIGNORE="$TARGET_DIR/.gitignore"
 IGNORE_RULE=".context/branches/*/COMPACT_RECOVERY.txt"
@@ -198,3 +186,5 @@ else
 fi
 
 echo "[DONE] context-manager is active in $TARGET_DIR"
+EOF
+chmod +x ~/context-manager/install.sh
