@@ -1,0 +1,3 @@
+# Zero external dependencies required at runtime.
+# Uses Python 3.10+ standard library only (ast, pathlib, re, json, subprocess, shutil, datetime, unittest)
+# so the skill runs cleanly in any developer environment without virtualenvs or pip installs.
